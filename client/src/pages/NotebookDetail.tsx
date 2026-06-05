@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { notebookApi, entryApi, uploadApi } from '../api/routes';
+import { notebookApi, pageApi } from '../api/routes';
 import { useAuth } from '../App';
 
 interface NotebookData {
@@ -16,46 +16,35 @@ interface NotebookData {
   owner: { id: number; username: string; avatar: string };
 }
 
-interface EntryData {
+interface PageData {
   id: number;
-  type: string;
-  content: string;
-  file_path: string;
-  thumbnail_path: string;
+  notebook_id: number;
+  author_id: number;
+  title: string;
+  location_name: string;
   latitude: number | null;
   longitude: number | null;
-  route_data: string;
-  created_at: string;
+  order_index: number;
   author_username: string;
   author_avatar: string;
-  entry_date?: string;
-  entry_location?: string;
-}
-
-interface LocationResult {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
+  block_count: number;
+  created_at: string;
 }
 
 export default function NotebookDetail() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [notebook, setNotebook] = useState<NotebookData | null>(null);
-  const [entries, setEntries] = useState<EntryData[]>([]);
+  const [pages, setPages] = useState<PageData[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showAdd, setShowAdd] = useState(false);
-  const [newType, setNewType] = useState<'text' | 'photo' | 'video' | 'audio' | 'route'>('text');
-  const [newContent, setNewContent] = useState('');
-  const [newFile, setNewFile] = useState<File | null>(null);
-  const [newDate, setNewDate] = useState('');
+  const [showNewPage, setShowNewPage] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
   const [newLocation, setNewLocation] = useState('');
   const [locationSearch, setLocationSearch] = useState('');
-  const [locationResults, setLocationResults] = useState<LocationResult[]>([]);
-  const [selectedLocation, setSelectedLocation] = useState<{lat: number; lon: number; name: string} | null>(null);
+  const [locationResults, setLocationResults] = useState<any[]>([]);
+  const [selectedLocation, setSelectedLocation] = useState<{ lat: number; lon: number; name: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const navigate = useNavigate();
 
   const isOwner = notebook?.owner_id === user?.id;
 
@@ -65,19 +54,12 @@ export default function NotebookDetail() {
 
   useEffect(() => {
     const searchLocation = async () => {
-      if (locationSearch.length < 2) {
-        setLocationResults([]);
-        return;
-      }
+      if (locationSearch.length < 2) { setLocationResults([]); return; }
       try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(locationSearch)}&limit=5`
-        );
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(locationSearch)}&limit=5`);
         const data = await res.json();
         setLocationResults(data);
-      } catch (err) {
-        console.error(err);
-      }
+      } catch {}
     };
     const timer = setTimeout(searchLocation, 300);
     return () => clearTimeout(timer);
@@ -86,298 +68,239 @@ export default function NotebookDetail() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [nbRes, entriesRes] = await Promise.all([
+      const [nbRes, pagesRes] = await Promise.all([
         notebookApi.get(Number(id)),
-        entryApi.list(Number(id)),
+        pageApi.list(Number(id)),
       ]);
       setNotebook(nbRes.data.notebook);
-      const entriesWithMeta = (entriesRes.data.entries || []).map((e: any) => {
-        try {
-          const meta = JSON.parse(e.content?.replace(/^__meta__:/, '') || '{}');
-          return { ...e, entry_date: meta.date, entry_location: meta.location };
-        } catch {
-          return e;
-        }
-      });
-      setEntries(entriesWithMeta);
-    } catch (err) {
-      console.error(err);
+      setPages(pagesRes.data.pages || []);
+    } catch {
       navigate('/');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSelectLocation = (result: LocationResult) => {
+  const handleSelectLocation = (result: any) => {
     setSelectedLocation({
       lat: parseFloat(result.lat),
       lon: parseFloat(result.lon),
-      name: result.display_name.split(',').slice(0, 3).join(',')
+      name: result.display_name.split(',').slice(0, 2).join(',')
     });
-    setLocationSearch(result.display_name.split(',').slice(0, 3).join(','));
+    setLocationSearch(result.display_name.split(',').slice(0, 2).join(','));
     setLocationResults([]);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files?.[0]) {
-      setNewFile(e.target.files[0]);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreatePage = async () => {
+    if (!newTitle.trim()) return;
     setSubmitting(true);
-
     try {
-      let filePath = '';
-      let thumbnailPath = '';
-      let entryLat = null;
-      let entryLon = null;
-
-      if (newFile) {
-        const type = newType === 'photo' ? 'photo' : newType === 'video' ? 'video' : newType === 'audio' ? 'audio' : 'general';
-        const res = await uploadApi.upload(newFile, type);
-        filePath = res.data.file.path;
-        thumbnailPath = res.data.file.thumbnail_path;
-      }
-
-      if (selectedLocation) {
-        entryLat = selectedLocation.lat;
-        entryLon = selectedLocation.lon;
-      }
-
-      const metaContent = newDate || newLocation ? JSON.stringify({ date: newDate, location: newLocation }) : '';
-      const finalContent = metaContent ? `__meta__:${metaContent}\n${newContent}` : newContent;
-
-      await entryApi.create(Number(id), {
-        type: newType,
-        content: finalContent,
-        file_path: filePath,
-        thumbnail_path: thumbnailPath,
-        latitude: entryLat,
-        longitude: entryLon,
+      await pageApi.create(Number(id), {
+        title: newTitle.trim(),
+        location_name: selectedLocation?.name || '',
+        latitude: selectedLocation?.lat || null,
+        longitude: selectedLocation?.lon || null,
       });
-
-      setShowAdd(false);
-      setNewContent('');
-      setNewFile(null);
-      setNewDate('');
-      setNewLocation('');
+      setShowNewPage(false);
+      setNewTitle('');
       setLocationSearch('');
       setSelectedLocation(null);
       loadData();
-    } catch (err) {
-      console.error(err);
-    } finally {
+    } catch {} finally {
       setSubmitting(false);
     }
   };
 
-  const handleDeleteEntry = async (entryId: number) => {
-    if (!confirm('确定删除？')) return;
+  const handleDeletePage = async (pageId: number) => {
+    if (!confirm('确定删除这个页面？')) return;
     try {
-      await entryApi.delete(entryId);
+      await pageApi.delete(pageId);
       loadData();
-    } catch (err) {
-      console.error(err);
-    }
+    } catch {}
   };
+
+  const hasLocations = pages.some(p => p.latitude && p.longitude);
 
   if (loading) {
     return <div className="flex items-center justify-center h-screen">Loading...</div>;
   }
-
   if (!notebook) {
     return <div className="flex items-center justify-center h-screen">记录本不存在</div>;
   }
 
   return (
     <div className="min-h-screen bg-gray-100">
-      <header className="bg-white shadow-sm px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Link to="/" className="text-xl font-bold text-blue-500">Travel Journal</Link>
-          <span className="text-gray-500">/</span>
-          <span className="font-medium">{notebook.title}</span>
+      <header className="bg-white shadow-sm px-4 py-3 flex items-center justify-between sticky top-0 z-10">
+        <div className="flex items-center gap-3">
+          <Link to="/" className="text-xl font-bold text-blue-600">Travel Journal</Link>
+          <span className="text-gray-400">/</span>
+          <span className="font-medium text-gray-800">{notebook.title}</span>
         </div>
-        {isOwner && (
-          <div className="flex items-center gap-2">
-            <Link to={`/notebooks/${id}/share`} className="text-blue-500 hover:underline">分享</Link>
-            <Link to={`/notebooks/${id}/edit`} className="text-blue-500 hover:underline">编辑</Link>
-          </div>
-        )}
+        <div className="flex items-center gap-3">
+          {hasLocations && (
+            <Link
+              to={`/notebooks/${id}/route`}
+              className="text-sm bg-green-50 text-green-700 px-3 py-1.5 rounded-lg hover:bg-green-100 flex items-center gap-1"
+            >
+              🗺️ 路线图
+            </Link>
+          )}
+          {isOwner && (
+            <Link
+              to={`/notebooks/${id}/settings`}
+              className="text-sm bg-gray-50 text-gray-700 px-3 py-1.5 rounded-lg hover:bg-gray-100"
+            >
+              ⚙️ 设置
+            </Link>
+          )}
+        </div>
       </header>
 
-      <div className="max-w-4xl mx-auto p-4">
-        <div className="bg-white rounded-lg shadow p-4 mb-4">
-          <h1 className="text-2xl font-bold">{notebook.title}</h1>
-          {notebook.description && <p className="text-gray-600 mt-2">{notebook.description}</p>}
-          {notebook.location_name && <p className="text-gray-500 text-sm mt-2">📍 {notebook.location_name}</p>}
-          {notebook.owner && <p className="text-gray-400 text-sm mt-2">by {notebook.owner.username}</p>}
+      <div className="max-w-5xl mx-auto p-4">
+        <div className="bg-white rounded-xl shadow overflow-hidden mb-6">
+          {notebook.cover_image ? (
+            <div className="h-48 overflow-hidden">
+              <img src={notebook.cover_image} alt="" className="w-full h-full object-cover" />
+            </div>
+          ) : (
+            <div className="h-32 bg-gradient-to-r from-blue-400 to-purple-500" />
+          )}
+          <div className="p-5">
+            <h1 className="text-2xl font-bold">{notebook.title}</h1>
+            {notebook.description && <p className="text-gray-600 mt-2">{notebook.description}</p>}
+            <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
+              {notebook.location_name && <span>📍 {notebook.location_name}</span>}
+              {notebook.owner && <span>by {notebook.owner.username}</span>}
+              <span>{pages.length} 页</span>
+            </div>
+          </div>
         </div>
 
-        {showAdd ? (
-          <div className="bg-white rounded-lg shadow p-4 mb-4">
-            <h2 className="text-lg font-bold mb-4">添加内容</h2>
-            <form onSubmit={handleSubmit}>
-              <div className="mb-4">
-                <label className="block text-gray-700 mb-2">类型</label>
-                <select
-                  value={newType}
-                  onChange={(e) => setNewType(e.target.value as any)}
-                  className="w-full px-3 py-2 border rounded"
-                >
-                  <option value="text">文字</option>
-                  <option value="photo">照片</option>
-                  <option value="video">视频</option>
-                  <option value="audio">音频</option>
-                  <option value="route">路线</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 mb-4">
+        {/* Route Map Preview */}
+        {hasLocations && (
+          <div className="mb-6">
+            <Link
+              to={`/notebooks/${id}/route`}
+              className="block bg-white rounded-xl shadow p-4 hover:shadow-md transition-shadow"
+            >
+              <div className="flex items-center justify-between">
                 <div>
-                  <label className="block text-gray-700 mb-2">日期</label>
-                  <input
-                    type="date"
-                    value={newDate}
-                    onChange={(e) => setNewDate(e.target.value)}
-                    className="w-full px-3 py-2 border rounded"
-                  />
+                  <h3 className="font-bold text-lg">🗺️ 旅行路线</h3>
+                  <p className="text-gray-500 text-sm mt-1">
+                    {pages.filter(p => p.latitude && p.longitude).length} 个地点已标记
+                  </p>
                 </div>
-                <div>
-                  <label className="block text-gray-700 mb-2">地点</label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={locationSearch}
-                      onChange={(e) => setLocationSearch(e.target.value)}
-                      placeholder="搜索地点..."
-                      className="w-full px-3 py-2 border rounded"
-                    />
-                    {locationResults.length > 0 && (
-                      <div className="absolute z-10 w-full bg-white border rounded mt-1 max-h-40 overflow-y-auto">
-                        {locationResults.map((r) => (
-                          <div
-                            key={r.place_id}
-                            onClick={() => handleSelectLocation(r)}
-                            className="p-2 hover:bg-gray-50 cursor-pointer border-b text-sm"
-                          >
-                            {r.display_name.split(',').slice(0, 3).join(',')}
-                          </div>
-                        ))}
+                <span className="text-blue-500">查看路线图 →</span>
+              </div>
+              <div className="flex items-center gap-1 mt-3 text-sm text-gray-600 overflow-x-auto">
+                {pages
+                  .filter(p => p.location_name && p.latitude && p.longitude)
+                  .sort((a, b) => a.order_index - b.order_index)
+                  .map((p, i) => (
+                    <span key={p.id} className="flex items-center gap-1 whitespace-nowrap">
+                      {i > 0 && <span className="text-gray-400">→</span>}
+                      <span className="bg-gray-100 px-2 py-1 rounded">{p.location_name}</span>
+                    </span>
+                  ))}
+              </div>
+            </Link>
+          </div>
+        )}
+
+        {/* Page Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+          {showNewPage ? (
+            <div className="bg-white rounded-xl shadow p-5 border-2 border-blue-400">
+              <h3 className="font-bold text-lg mb-3">新建页面</h3>
+              <input
+                type="text"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="页面标题"
+                className="w-full px-3 py-2 border rounded mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                autoFocus
+              />
+              <div className="relative mb-3">
+                <input
+                  type="text"
+                  value={locationSearch}
+                  onChange={(e) => setLocationSearch(e.target.value)}
+                  placeholder="地点 (可选)"
+                  className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                {locationResults.length > 0 && (
+                  <div className="absolute z-10 w-full bg-white border rounded mt-1 max-h-40 overflow-y-auto shadow-lg">
+                    {locationResults.map((r: any) => (
+                      <div
+                        key={r.place_id}
+                        onClick={() => handleSelectLocation(r)}
+                        className="p-2 hover:bg-gray-50 cursor-pointer text-sm border-b"
+                      >
+                        {r.display_name.split(',').slice(0, 2).join(',')}
                       </div>
-                    )}
+                    ))}
                   </div>
-                </div>
-              </div>
-
-              <div className="mb-4">
-                <label className="block text-gray-700 mb-2">内容</label>
-                {newType === 'text' ? (
-                  <textarea
-                    value={newContent}
-                    onChange={(e) => setNewContent(e.target.value)}
-                    className="w-full px-3 py-2 border rounded"
-                    rows={4}
-                  />
-                ) : newType === 'route' ? (
-                  <textarea
-                    value={newContent}
-                    onChange={(e) => setNewContent(e.target.value)}
-                    placeholder='格式: [{"lat": 39.9, "lng": 116.4}]'
-                    className="w-full px-3 py-2 border rounded"
-                    rows={4}
-                  />
-                ) : (
-                  <input
-                    type="file"
-                    onChange={handleFileChange}
-                    accept={
-                      newType === 'photo' ? 'image/*' :
-                      newType === 'video' ? 'video/*' :
-                      newType === 'audio' ? 'audio/*' : '*'
-                    }
-                    className="w-full"
-                  />
                 )}
               </div>
-
-              <div className="flex gap-4">
+              <div className="flex gap-2">
                 <button
-                  type="button"
-                  onClick={() => {
-                    setShowAdd(false);
-                    setNewDate('');
-                    setNewLocation('');
-                    setLocationSearch('');
-                    setSelectedLocation(null);
-                  }}
-                  className="flex-1 py-2 border rounded hover:bg-gray-50"
+                  onClick={() => { setShowNewPage(false); setNewTitle(''); setLocationSearch(''); setSelectedLocation(null); }}
+                  className="flex-1 py-2 border rounded hover:bg-gray-50 text-sm"
                 >
                   取消
                 </button>
                 <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex-1 bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:opacity-50"
+                  onClick={handleCreatePage}
+                  disabled={submitting || !newTitle.trim()}
+                  className="flex-1 bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:opacity-50 text-sm"
                 >
-                  {submitting ? '保存中...' : '保存'}
+                  {submitting ? '创建中...' : '创建'}
                 </button>
               </div>
-            </form>
-          </div>
-        ) : (
-          <button
-            onClick={() => setShowAdd(true)}
-            className="w-full bg-white rounded-lg shadow p-4 mb-4 text-center text-gray-500 hover:bg-gray-50"
-          >
-            + 添加内容
-          </button>
-        )}
+            </div>
+          ) : (
+            <button
+              onClick={() => setShowNewPage(true)}
+              className="bg-white rounded-xl shadow border-2 border-dashed border-gray-300 p-5 text-center text-gray-500 hover:border-blue-400 hover:text-blue-500 transition-colors min-h-[120px] flex flex-col items-center justify-center"
+            >
+              <span className="text-2xl mb-2">+</span>
+              <span>添加页面</span>
+            </button>
+          )}
 
-        <div className="space-y-4">
-          {entries.map((entry) => (
-            <div key={entry.id} className="bg-white rounded-lg shadow p-4">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2 text-gray-400 text-sm">
-                  <span>{entry.author_username}</span>
-                  {entry.entry_date && <span className="text-blue-500">· {entry.entry_date}</span>}
-                  {entry.entry_location && <span className="text-gray-500">📍 {entry.entry_location}</span>}
-                  <span>· {new Date(entry.created_at).toLocaleString()}</span>
+          {pages.map((page) => (
+            <div key={page.id} className="bg-white rounded-xl shadow hover:shadow-md transition-shadow group">
+              <Link to={`/notebooks/${id}/page/${page.id}`} className="block p-5">
+                <div className="flex items-start justify-between mb-2">
+                  <h3 className="font-bold text-lg truncate flex-1">{page.title}</h3>
                 </div>
-                {isOwner && (
-                  <button onClick={() => handleDeleteEntry(entry.id)} className="text-red-500 text-sm hover:underline">
-                    删除
-                  </button>
-                )}
+                <div className="flex items-center gap-2 text-sm text-gray-500 mt-2">
+                  <span>📄 {page.block_count} 个内容块</span>
+                  {page.location_name && <span>📍 {page.location_name}</span>}
+                </div>
+                <div className="text-xs text-gray-400 mt-3">
+                  {new Date(page.created_at).toLocaleDateString()}
+                </div>
+              </Link>
+              <div className="px-5 pb-3 opacity-0 group-hover:opacity-100 transition-opacity">
+                <button
+                  onClick={(e) => { e.preventDefault(); handleDeletePage(page.id); }}
+                  className="text-xs text-red-500 hover:underline"
+                >
+                  删除
+                </button>
               </div>
-
-              {entry.type === 'text' && (
-                <p className="whitespace-pre-wrap">{entry.content.replace(/^__meta__:\{.*?\}\n/, '')}</p>
-              )}
-
-              {entry.type === 'photo' && entry.file_path && (
-                <img src={entry.file_path} alt="" className="max-w-full rounded" />
-              )}
-
-              {entry.type === 'video' && entry.file_path && (
-                <video src={entry.file_path} controls className="max-w-full rounded" />
-              )}
-
-              {entry.type === 'audio' && entry.file_path && (
-                <audio src={entry.file_path} controls className="w-full" />
-              )}
-
-              {entry.type === 'route' && entry.route_data && (
-                <div className="text-gray-600 text-sm">路线数据: {entry.route_data}</div>
-              )}
             </div>
           ))}
-
-          {entries.length === 0 && (
-            <div className="text-center text-gray-500 py-8">暂无内容，快来添加第一条吧！</div>
-          )}
         </div>
+
+        {pages.length === 0 && !showNewPage && (
+          <div className="text-center text-gray-500 py-16">
+            <div className="text-4xl mb-4">📖</div>
+            <p className="text-lg">还没有页面</p>
+            <p className="text-sm">点击上方按钮创建第一页</p>
+          </div>
+        )}
       </div>
     </div>
   );

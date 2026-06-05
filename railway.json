@@ -1,0 +1,9 @@
+{
+  "build": {
+    "builder": "nixpacks",
+    "buildCommand": "cd client && npm install && npm run build && cd ../server && npm install"
+  },
+  "deploy": {
+    "startCommand": "cd server && NODE_ENV=production tsx src/index.ts"
+  }
+}

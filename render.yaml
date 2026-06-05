@@ -2,24 +2,12 @@ services:
   - type: web
     name: travel-journal
     env: node
-    buildCommand: npm install && cd client && npm install && npm run build
-    startCommand: npm run start
+    buildCommand: cd client && npm install && npm run build && cd ../server && npm install
+    startCommand: cd server && NODE_ENV=production tsx src/index.ts
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 3001
-    region: oregon
-    plan: free
-
-  - type: web
-    name: travel-journal-static
-    env: static
-    buildCommand: cd client && npm install && npm run build
-    buildPack: static
-    publishDir: client/dist
-    envVars:
-      - key: API_URL
-        value: https://travel-journal.onrender.com
+      - key: JWT_SECRET
+        value: travel-journal-secret-key-2024
     region: oregon
     plan: free

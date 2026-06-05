@@ -4,4 +4,8 @@ dist/
 .DS_Store
 uploads/
 *.db
+*.db-shm
+*.db-wal
 *.db.json
+data.json.backup
+.env

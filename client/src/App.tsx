@@ -1,13 +1,22 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useState, useEffect, createContext, useContext } from 'react';
-import { User } from './api/routes';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Home from './pages/Home';
 import NotebookNew from './pages/NotebookNew';
 import NotebookDetail from './pages/NotebookDetail';
+import NotebookSettings from './pages/NotebookSettings';
 import NotebookShare from './pages/NotebookShare';
+import PageEditor from './pages/PageEditor';
+import RouteMap from './pages/RouteMap';
 import Explore from './pages/Explore';
+
+interface User {
+  id: number;
+  username: string;
+  email: string;
+  avatar: string;
+}
 
 interface AuthContextType {
   user: User | null;
@@ -51,7 +60,10 @@ function App() {
         <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
         <Route path="/notebooks/new" element={<ProtectedRoute><NotebookNew /></ProtectedRoute>} />
         <Route path="/notebooks/:id" element={<ProtectedRoute><NotebookDetail /></ProtectedRoute>} />
+        <Route path="/notebooks/:id/settings" element={<ProtectedRoute><NotebookSettings /></ProtectedRoute>} />
         <Route path="/notebooks/:id/share" element={<ProtectedRoute><NotebookShare /></ProtectedRoute>} />
+        <Route path="/notebooks/:id/page/:pageId" element={<ProtectedRoute><PageEditor /></ProtectedRoute>} />
+        <Route path="/notebooks/:id/route" element={<ProtectedRoute><RouteMap /></ProtectedRoute>} />
         <Route path="/explore" element={<Explore />} />
       </Routes>
     </AuthContext.Provider>

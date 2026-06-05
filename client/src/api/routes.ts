@@ -20,9 +20,23 @@ export const notebookApi = {
   removeCollaborator: (id, userId) => axios.delete(`/api/notebooks/${id}/collaborators/${userId}`)
 };
 
+export const pageApi = {
+  list: (notebookId) => axios.get(`/api/notebooks/${notebookId}/pages`),
+  create: (notebookId, data) => axios.post(`/api/notebooks/${notebookId}/pages`, data),
+  get: (id) => axios.get(`/api/pages/${id}`),
+  update: (id, data) => axios.put(`/api/pages/${id}`, data),
+  delete: (id) => axios.delete(`/api/pages/${id}`),
+};
+
+export const blockApi = {
+  create: (pageId, data) => axios.post(`/api/blocks/${pageId}/blocks`, data),
+  update: (id, data) => axios.put(`/api/blocks/${id}`, data),
+  delete: (id) => axios.delete(`/api/blocks/${id}`),
+};
+
 export const entryApi = {
-  list: (notebookId) => axios.get(`/api/notebooks/${notebookId}/entries`),
-  create: (notebookId, data) => axios.post(`/api/notebooks/${notebookId}/entries`, data),
+  list: (notebookId) => axios.get(`/api/entries/${notebookId}/entries`),
+  create: (notebookId, data) => axios.post(`/api/entries/${notebookId}/entries`, data),
   update: (id, data) => axios.put(`/api/entries/${id}`, data),
   delete: (id) => axios.delete(`/api/entries/${id}`)
 };

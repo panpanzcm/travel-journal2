@@ -4,6 +4,25 @@ import { generateToken, authMiddleware, optionalAuth, AuthRequest } from '../mid
 
 const router = Router();
 
+function canAccessNotebook(notebookId: number, userId: number | undefined): boolean {
+  const notebooks = db.getNotebooks();
+  const notebook = notebooks.find(n => n.id === notebookId);
+  if (!notebook) return false;
+  if (notebook.is_public) return true;
+  if (notebook.owner_id === userId) return true;
+  const collabs = db.getCollaborators();
+  return collabs.some(c => c.notebook_id === notebookId && c.user_id === userId);
+}
+
+function canEditNotebook(notebookId: number, userId: number | undefined): boolean {
+  const notebooks = db.getNotebooks();
+  const notebook = notebooks.find(n => n.id === notebookId);
+  if (!notebook) return false;
+  if (notebook.owner_id === userId) return true;
+  const collabs = db.getCollaborators();
+  return collabs.some(c => c.notebook_id === notebookId && c.user_id === userId);
+}
+
 router.get('/', authMiddleware, (req: AuthRequest, res: Response): void => {
   const notebooks = db.getNotebooks().filter(n => n.owner_id === req.userId);
   notebooks.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
@@ -220,6 +239,64 @@ router.delete('/:id/collaborators/:userId', authMiddleware, (req: AuthRequest, r
 
   db.removeCollaborator(notebookId, targetUserId);
   res.json({ success: true });
+});
+
+router.get('/:id/pages', optionalAuth, (req: AuthRequest, res: Response): void => {
+  const { id } = req.params;
+  const nid = parseInt(id);
+
+  if (!canAccessNotebook(nid, req.userId)) {
+    res.status(403).json({ error: '无权访问' });
+    return;
+  }
+
+  const pages = db.getPages()
+    .filter(p => p.notebook_id === nid)
+    .sort((a, b) => a.order_index - b.order_index);
+  const users = db.getUsers();
+  const blocks = db.getBlocks();
+
+  const result = pages.map(p => {
+    const author = users.find(u => u.id === p.author_id);
+    const pageBlocks = blocks.filter(b => b.page_id === p.id);
+    return {
+      ...p,
+      author_username: author?.username || '',
+      author_avatar: author?.avatar || '',
+      block_count: pageBlocks.length,
+    };
+  });
+
+  res.json({ pages: result });
+});
+
+router.post('/:id/pages', authMiddleware, (req: AuthRequest, res: Response): void => {
+  const { id } = req.params;
+  const nid = parseInt(id);
+  const { title, location_name, latitude, longitude } = req.body;
+
+  if (!canEditNotebook(nid, req.userId)) {
+    res.status(403).json({ error: '无权编辑' });
+    return;
+  }
+
+  const pages = db.getPages().filter(p => p.notebook_id === nid);
+  const orderIndex = pages.length > 0 ? Math.max(...pages.map(p => p.order_index)) + 1 : 0;
+
+  const page = db.addPage({
+    notebook_id: nid,
+    author_id: req.userId!,
+    title: title || '未命名页面',
+    location_name: location_name || '',
+    latitude: latitude || null,
+    longitude: longitude || null,
+    order_index: orderIndex,
+  });
+
+  const users = db.getUsers();
+  const author = users.find(u => u.id === req.userId);
+
+  res.status(201).json({ page: { ...page, author_username: author?.username || '', author_avatar: author?.avatar || '' } });
 });
 
 export default router;
